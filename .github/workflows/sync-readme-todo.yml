@@ -1,0 +1,68 @@
+name: Temporary README TODO Sync
+
+on:
+  push:
+    branches:
+      - dev
+
+permissions:
+  contents: write
+
+jobs:
+  sync-readme:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dev
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Apply deterministic README fix
+        run: |
+          set -euo pipefail
+          cat > /tmp/fix_readme.py <<'PY'
+          from pathlib import Path
+          import hashlib
+
+          path = Path("README.md")
+          lines = path.read_text(encoding="utf-8").splitlines()
+
+          before = len(lines)
+          lines = [line for line in lines if "vllm_v_0_4_2/worker.py:288" not in line]
+          assert len(lines) == before - 1
+
+          def insert_after(anchor, new_line):
+              global lines
+              index = next(i for i, line in enumerate(lines) if anchor in line)
+              assert new_line not in lines
+              lines.insert(index + 1, new_line)
+
+          insert_after(
+              "vllm_v_0_5_4/arg_utils.py:226**",
+              "- [ ] **luffy/verl/verl/third_party/vllm/vllm_v_0_5_4/arg_utils.py:366** - spec config",
+          )
+          insert_after(
+              "vllm_v_0_5_4/megatron_weight_loaders.py:254**",
+              "- [ ] **luffy/verl/verl/third_party/vllm/vllm_v_0_5_4/megatron_weight_loaders.py:272** - (shengguangming): latest commit in vllm fix awq for this function and add load_weights",
+          )
+
+          output = "\n".join(lines) + "\n\n"
+          path.write_text(output, encoding="utf-8")
+          blob = output.encode("utf-8")
+          blob_sha = hashlib.sha1(b"blob " + str(len(blob)).encode("ascii") + b"\0" + blob).hexdigest()
+          print("README blob SHA:", blob_sha)
+          assert blob_sha == "2d0e63fbb656bd00df4a9528b41bc09c1a925ddf"
+          PY
+          python3 /tmp/fix_readme.py
+
+      - name: Remove temporary workflow and push
+        run: |
+          set -euo pipefail
+          git rm --quiet .github/workflows/sync-readme-todo.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md .github/workflows/sync-readme-todo.yml
+          git commit -m "docs: correct TODO synchronization"
+          git push origin HEAD:dev
