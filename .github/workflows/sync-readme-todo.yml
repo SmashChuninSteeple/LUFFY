@@ -11,6 +11,7 @@ permissions:
 jobs:
   sync-readme:
     runs-on: ubuntu-latest
+    if: github.event.head_commit.message == 'ci: add temporary README synchronization workflow'
     steps:
       - name: Checkout dev
         uses: actions/checkout@v4
@@ -26,9 +27,15 @@ jobs:
           from pathlib import Path
           import hashlib
 
+          expected_sha = "2d0e63fbb656bd00df4a9528b41bc09c1a925ddf"
           path = Path("README.md")
-          lines = path.read_text(encoding="utf-8").splitlines()
+          current = path.read_bytes()
+          current_sha = hashlib.sha1(b"blob " + str(len(current)).encode("ascii") + b"\0" + current).hexdigest()
+          if current_sha == expected_sha:
+              print("README already has expected blob SHA:", current_sha)
+              raise SystemExit(0)
 
+          lines = current.decode("utf-8").splitlines()
           before = len(lines)
           lines = [line for line in lines if "vllm_v_0_4_2/worker.py:288" not in line]
           assert len(lines) == before - 1
@@ -53,16 +60,15 @@ jobs:
           blob = output.encode("utf-8")
           blob_sha = hashlib.sha1(b"blob " + str(len(blob)).encode("ascii") + b"\0" + blob).hexdigest()
           print("README blob SHA:", blob_sha)
-          assert blob_sha == "2d0e63fbb656bd00df4a9528b41bc09c1a925ddf"
+          assert blob_sha == expected_sha
           PY
           python3 /tmp/fix_readme.py
 
-      - name: Remove temporary workflow and push
+      - name: Commit and push README correction
         run: |
           set -euo pipefail
-          git rm --quiet .github/workflows/sync-readme-todo.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md .github/workflows/sync-readme-todo.yml
-          git commit -m "docs: correct TODO synchronization"
+          git add README.md
+          git commit -m "docs: correct TODO synchronization" || echo "No README changes to commit"
           git push origin HEAD:dev
